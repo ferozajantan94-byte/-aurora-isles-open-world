@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aurora Isles — Open World Treasure Run</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#07182b;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;color:#fff}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+.panel{position:fixed;background:rgba(6,20,38,.78);border:1px solid rgba(125,240,255,.45);border-radius:16px;backdrop-filter:blur(8px);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#hud{left:18px;top:16px;padding:14px 16px;max-width:390px}
+#hud h1{font-size:25px;margin:0;letter-spacing:.5px}#hud h1 span{color:#5ff2d0}
+#quest{margin-top:8px;font-size:15px;line-height:1.45;color:#dff8ff}#quest b{color:#ffe66d}
+.bar{height:9px;background:#12334d;border-radius:99px;overflow:hidden;margin-top:7px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#37f2c8,#ffe66d)}
+#stats{right:18px;top:16px;padding:12px 15px;text-align:right;font-weight:700;line-height:1.55}
+#stats .big{font-size:24px;color:#ffe66d}
+#help{left:18px;bottom:16px;padding:10px 14px;font-size:13px;color:#cfefff}
+#toast{left:50%;bottom:92px;transform:translateX(-50%);padding:12px 20px;font-size:18px;font-weight:800;color:#ffe66d;opacity:0;transition:.25s;white-space:nowrap}
+#start{inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,rgba(0,255,209,.16),rgba(2,10,24,.72));position:fixed;z-index:5}
+.card{max-width:680px;margin:20px;padding:34px 40px;text-align:center;background:rgba(5,22,42,.88);border:1px solid #57e6ff;border-radius:26px;box-shadow:0 30px 90px #000}
+.card h1{font-size:56px;line-height:.95;margin:0}.card h1 span{color:#5ff2d0;text-shadow:0 0 28px #00d9ff}
+.card p{font-size:18px;line-height:1.55;color:#dff8ff}.keys{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;margin:18px}
+.keys span{background:#0d3557;border:1px solid #3d8fbf;padding:8px 11px;border-radius:10px;font-weight:700}
+button{font-size:20px;font-weight:900;padding:14px 30px;border:0;border-radius:14px;background:linear-gradient(90deg,#00e5b0,#ffe66d);cursor:pointer;color:#06263a}
+button:hover{filter:brightness(1.1)}
+@media(max-width:700px){#hud{max-width:62vw}#help{display:none}.card h1{font-size:38px}}
+</style></head><body>
+<canvas id="game"></canvas>
+<div id="hud" class="panel"><h1>AURORA <span>ISLES</span></h1><div id="quest"></div><div class="bar"><i id="prog" style="width:0%"></i></div></div>
+<div id="stats" class="panel"><div class="big">◆ <span id="shards">0</span>/12</div><div>⏱ <span id="time">00:00</span> &nbsp; ⭐ <span id="score">0</span></div><div id="mode">🚶 On foot</div></div>
+<div id="help" class="panel"><b>WASD / Arrows</b> move &nbsp; <b>Shift</b> sprint &nbsp; <b>E</b> ride / leave scooter &nbsp; <b>Click</b> set route &nbsp; <b>M</b> world map &nbsp; <b>R</b> restart</div>
+<div id="toast" class="panel"></div>
+<div id="start"><div class="card"><div style="letter-spacing:4px;color:#ffe66d;font-weight:900">OPEN WORLD • TREASURE RUN</div>
+<h1>AURORA<br><span>ISLES</span></h1>
+<p>A neon archipelago went viral overnight — and its 12 Aurora Shards scattered across volcanoes, harbours, crystal caves and a sky tower. Cross the whole world on foot or by hover-scooter, follow the golden route, meet the islanders, and light the lighthouse before the festival ends!</p>
+<div class="keys"><span>WASD Move</span><span>SHIFT Sprint</span><span>E Scooter</span><span>CLICK Route</span><span>M Map</span></div>
+<button id="play">▶ &nbsp;START EXPLORING</button>
+<p style="font-size:13px;opacity:.8">Original game • Works offline • No downloads • Keyboard &amp; mouse</p></div></div>
+<script>
+"use strict";
+const cvs=document.getElementById('game'),ctx=cvs.getContext('2d');
+let W=0,H=0,DPR=1;function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cvs.width=W*DPR;cvs.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
+const WORLD={w:3400,h:2500};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let seed=42;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+// Landmarks — the named places that make the world readable in screenshots and on the map
+const PLACES=[
+ {name:"Sunrise Harbour",x:520,y:1850,icon:"⚓",color:"#ffd166"},
+ {name:"Neon Bay City",x:1050,y:1450,icon:"🌆",color:"#ff5da2"},
+ {name:"Crystal Cave",x:650,y:650,icon:"💎",color:"#7df0ff"},
+ {name:"Ember Volcano",x:1750,y:520,icon:"🌋",color:"#ff7a45"},
+ {name:"Sky Tower",x:2550,y:700,icon:"🗼",color:"#b79cff"},
+ {name:"Palm Lagoon",x:2750,y:1650,icon:"🌴",color:"#5ff2a0"},
+ {name:"Aurora Lighthouse",x:3050,y:2050,icon:"🔦",color:"#ffe66d"},
+ {name:"Old Windmill",x:1500,y:1950,icon:"🌾",color:"#f4e3b2"}];
+// Islands as soft blobs; everything playable sits on them, water is the boundary
+const ISLANDS=[{x:900,y:1300,rx:950,ry:820},{x:2100,y:1000,rx:1050,ry:760},{x:2750,y:1800,rx:720,ry:560},{x:1600,y:1900,rx:800,ry:520}];
+const onLand=(x,y)=>ISLANDS.some(i=>((x-i.x)/i.rx)**2+((y-i.y)/i.ry)**2<1);
+const roads=[[520,1850,1050,1450],[1050,1450,650,650],[1050,1450,1750,520],[1750,520,2550,700],[1050,1450,1500,1950],[1500,1950,2750,1650],[2750,1650,3050,2050],[1750,520,1500,1950],[2550,700,2750,1650]];
+const trees=[],houses=[],flowers=[];
+for(let i=0;i<900;i++){const x=rnd()*WORLD.w,y=rnd()*WORLD.h;if(onLand(x,y)&&PLACES.every(p=>Math.hypot(x-p.x,y-p.y)>170))trees.push({x,y,s:.7+rnd()*.9,h:rnd()});}
+for(let i=0;i<70;i++){const a=rnd()*Math.PI*2,r=80+rnd()*430,x=1050+Math.cos(a)*r,y=1450+Math.sin(a)*r*.72;if(onLand(x,y))houses.push({x,y,w:54+rnd()*46,h:44+rnd()*36,c:["#ff8fab","#ffd166","#7df0ff","#b79cff","#8affc1","#ffb26b"][i%6],rot:(rnd()-.5)*.25});}
+for(let i=0;i<500;i++){const x=rnd()*WORLD.w,y=rnd()*WORLD.h;if(onLand(x,y))flowers.push({x,y,c:["#ff5da2","#ffe66d","#7df0ff","#ffffff"][i%4]});}
+const shardSpots=[[650,650],[820,980],[1050,1180],[1350,820],[1750,520],[2050,760],[2550,700],[2380,1250],[2750,1650],[3050,2050],[1500,1950],[520,1850]];
+const npcs=[{name:"Maya the Mayor",x:980,y:1390,c:"#ff5da2",line:"The festival needs all 12 shards!"},{name:"Kai the Sailor",x:560,y:1800,c:"#ffd166",line:"Scooters love the golden roads."},{name:"Luna the Ranger",x:1700,y:600,c:"#5ff2a0",line:"The volcano view is worth it."},{name:"Professor Nova",x:2500,y:760,c:"#b79cff",line:"Aurora energy peaks at dusk!"}];
+let player,vehicle,shards,quest,score,started,elapsed,waypoint,showMap,toastUntil,finished;
+function reset(){player={x:900,y:1560,vx:0,vy:0,dir:1,walk:0,r:20};vehicle={x:960,y:1600,angle:-.4,r:26,riding:false};
+ shards=shardSpots.map(([x,y],i)=>({x,y,got:false,ph:i}));quest=0;score=0;elapsed=0;waypoint=null;showMap=false;finished=false;updateHUD();}
+const QUESTS=[
+ {t:"<b>Quest 1/5:</b> Talk to <b>Maya the Mayor</b> in Neon Bay City — follow the golden route.",target:()=>npcs[0]},
+ {t:"<b>Quest 2/5:</b> Collect <b>6 Aurora Shards ◆</b> anywhere in the archipelago.",target:()=>shards.find(s=>!s.got)},
+ {t:"<b>Quest 3/5:</b> Collect the remaining shards — <b>12/12</b> to power the lighthouse.",target:()=>shards.find(s=>!s.got)},
+ {t:"<b>Quest 4/5:</b> Ride east to the <b>Aurora Lighthouse</b> and deliver the shards.",target:()=>PLACES[6]},
+ {t:"<b>Quest 5/5:</b> Return to <b>Sunrise Harbour</b> for the festival finale! 🎆",target:()=>PLACES[0]},
+ {t:"🏆 <b>You lit the Aurora!</b> Free-roam the isles, or press <b>R</b> to run it again faster.",target:()=>null}];
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;toastUntil=performance.now()+2600;}
+function updateHUD(){const got=shards.filter(s=>s.got).length;document.getElementById('shards').textContent=got;
+ document.getElementById('score').textContent=score;document.getElementById('quest').innerHTML=QUESTS[quest].t;
+ document.getElementById('prog').style.width=(quest/5*100)+'%';
+ document.getElementById('mode').textContent=vehicle.riding?'🛵 Hover-scooter':'🚶 On foot';}
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+ if(e.key.toLowerCase()==='m')showMap=!showMap;
+ if(e.key.toLowerCase()==='r'&&started){reset();toast('New run — good luck, explorer!');}
+ if(e.key.toLowerCase()==='e'&&started)toggleRide();
+ if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let cam={x:0,y:0};
+cvs.addEventListener('click',e=>{if(!started)return;waypoint={x:e.clientX+cam.x,y:e.clientY+cam.y};toast('📍 Route set — follow the dotted line');});
+function toggleRide(){if(vehicle.riding){vehicle.riding=false;player.x=vehicle.x+42;player.y=vehicle.y+10;toast('You hop off the scooter');}
+ else if(dist(player,vehicle)<85){vehicle.riding=true;toast('🛵 Hover-scooter! Shift = turbo');}else toast('Walk to the scooter first (look for 🛵)');
+ updateHUD();}
+function beep(f=660,d=.12){try{const a=beep.ctx||(beep.ctx=new(window.AudioContext||webkitAudioContext)());const o=a.createOscillator(),g=a.createGain();o.frequency.value=f;o.type='sine';g.gain.setValueAtTime(.12,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+d);}catch(e){}}
+function step(dt){if(!started||finished&&quest>=5){/* free roam still moves below */}
+ const L=keys.a||keys.arrowleft,R=keys.d||keys.arrowright,U=keys.w||keys.arrowup,D=keys.s||keys.arrowdown;
+ let dx=(R?1:0)-(L?1:0),dy=(D?1:0)-(U?1:0);const len=Math.hypot(dx,dy)||1;dx/=len;dy/=len;
+ const sprint=keys.shift,base=vehicle.riding?(sprint?560:380):(sprint?330:215);
+ if(dx||dy){const nx=player.x+dx*base*dt,ny=player.y+dy*base*dt;
+   if(onLand(nx,player.y))player.x=clamp(nx,40,WORLD.w-40);
+   if(onLand(player.x,ny))player.y=clamp(ny,40,WORLD.h-40);
+   player.dir=dx<0?-1:dx>0?1:player.dir;player.walk+=dt*(vehicle.riding?4:11);
+   if(vehicle.riding){vehicle.x=player.x;vehicle.y=player.y+14;vehicle.angle=Math.atan2(dy,dx);}}
+ if(started)elapsed+=dt;
+ // pickups
+ for(const s of shards)if(!s.got&&dist(player,s)<46){s.got=true;score+=100;beep(880+shards.filter(q=>q.got).length*40);toast('◆ Aurora Shard collected! '+shards.filter(q=>q.got).length+'/12');checkQuest();updateHUD();}
+ checkQuest();
+ const tx=clamp(player.x-W/2,0,Math.max(0,WORLD.w-W)),ty=clamp(player.y-H/2,0,Math.max(0,WORLD.h-H));
+ cam.x+=(tx-cam.x)*Math.min(1,dt*5);cam.y+=(ty-cam.y)*Math.min(1,dt*5);
+ const mm=String(Math.floor(elapsed/60)).padStart(2,'0'),ss=String(Math.floor(elapsed%60)).padStart(2,'0');
+ document.getElementById('time').textContent=mm+':'+ss;
+ if(toastUntil&&performance.now()>toastUntil){document.getElementById('toast').style.opacity=0;toastUntil=0;}}
+function checkQuest(){const got=shards.filter(s=>s.got).length;
+ if(quest===0&&dist(player,npcs[0])<70){quest=1;score+=50;beep(660);toast('💬 Maya: “Find the 12 shards, explorer!”');updateHUD();}
+ else if(quest===1&&got>=6){quest=2;score+=150;toast('✨ Halfway there — 6 shards glowing!');updateHUD();}
+ else if(quest===2&&got>=12){quest=3;score+=300;beep(1180,.25);toast('🌟 All 12 shards! To the lighthouse!');updateHUD();}
+ else if(quest===3&&dist(player,PLACES[6])<95){quest=4;score+=400;beep(1320,.3);toast('🔦 The Aurora Lighthouse blazes to life!');updateHUD();}
+ else if(quest===4&&dist(player,PLACES[0])<110){quest=5;finished=true;score+=500;beep(1560,.4);toast('🏆 FESTIVAL SAVED! Time '+document.getElementById('time').textContent+' • Score '+score);updateHUD();}}
+// ---------- drawing ----------
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function drawWorld(t){
+ // sea
+ const sea=ctx.createLinearGradient(0,0,0,H);sea.addColorStop(0,'#0a4d7a');sea.addColorStop(.55,'#073763');sea.addColorStop(1,'#052847');
+ ctx.fillStyle=sea;ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='rgba(140,240,255,.20)';ctx.lineWidth=2;
+ for(let i=0;i<46;i++){const x=((i*263+t*22)%(W+160))-80,y=(i*149)%H;ctx.beginPath();ctx.arc(x,y,22+((i*37)%26),.15*Math.PI,.85*Math.PI);ctx.stroke();}
+ ctx.save();ctx.translate(-cam.x,-cam.y);
+ // islands: sand rim then grass
+ for(const i of ISLANDS){ctx.fillStyle='#f2d492';ctx.beginPath();ctx.ellipse(i.x,i.y,i.rx,i.ry,0,0,7);ctx.fill();
+   const g=ctx.createRadialGradient(i.x,i.y,80,i.x,i.y,i.rx);g.addColorStop(0,'#58c96b');g.addColorStop(.7,'#35a852');g.addColorStop(1,'#247a45');
+   ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(i.x,i.y,i.rx-42,i.ry-42,0,0,7);ctx.fill();}
+ // golden roads
+ ctx.lineCap='round';for(const r of roads){ctx.strokeStyle='#c99a4a';ctx.lineWidth=34;ctx.beginPath();ctx.moveTo(r[0],r[1]);ctx.quadraticCurveTo((r[0]+r[2])/2+70,(r[1]+r[3])/2-60,r[2],r[3]);ctx.stroke();
+   ctx.strokeStyle='#f6d488';ctx.lineWidth=24;ctx.stroke();ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=3;ctx.setLineDash([18,22]);ctx.stroke();ctx.setLineDash([]);}
+ for(const f of flowers){ctx.fillStyle=f.c;ctx.beginPath();ctx.arc(f.x,f.y,3.4,0,7);ctx.fill();}
+ // houses of Neon Bay City
+ for(const h of houses){ctx.save();ctx.translate(h.x,h.y);ctx.rotate(h.rot);
+   ctx.fillStyle='rgba(0,0,0,.25)';rr(-h.w/2+5,-h.h/2+9,h.w,h.h,7);ctx.fill();
+   ctx.fillStyle='#fff4e0';rr(-h.w/2,-h.h/2,h.w,h.h,7);ctx.fill();
+   ctx.fillStyle=h.c;ctx.beginPath();ctx.moveTo(-h.w/2-6,2);ctx.lineTo(0,-h.h/2-20);ctx.lineTo(h.w/2+6,2);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#ffe66d';ctx.fillRect(-h.w/4,-4,11,11);ctx.fillRect(h.w/8,-4,11,11);ctx.restore();}
+ drawLandmarks(t);
+ // trees
+ for(const tr of trees){if(tr.x<cam.x-70||tr.x>cam.x+W+70||tr.y<cam.y-70||tr.y>cam.y+H+70)continue;
+   ctx.fillStyle='rgba(0,0,0,.22)';ctx.beginPath();ctx.ellipse(tr.x+7,tr.y+12,20*tr.s,8*tr.s,0,0,7);ctx.fill();
+   ctx.fillStyle='#7a4a21';ctx.fillRect(tr.x-3*tr.s,tr.y,6*tr.s,17*tr.s);
+   ctx.fillStyle=tr.h>.82?'#ff8fab':(tr.h>.45?'#1e8f4e':'#27ae60');
+   for(const[ox,oy,r]of[[0,-20,24],[-16,-8,17],[16,-8,17]]){ctx.beginPath();ctx.arc(tr.x+ox*tr.s,tr.y+oy*tr.s,r*tr.s,0,7);ctx.fill();}}
+ // shards
+ for(const s of shards){if(s.got)continue;const bob=Math.sin(t*3+s.ph)*7;
+   const glow=ctx.createRadialGradient(s.x,s.y+bob,2,s.x,s.y+bob,52);glow.addColorStop(0,'rgba(125,240,255,.85)');glow.addColorStop(1,'rgba(125,240,255,0)');
+   ctx.fillStyle=glow;ctx.beginPath();ctx.arc(s.x,s.y+bob,52,0,7);ctx.fill();
+   ctx.save();ctx.translate(s.x,s.y+bob);ctx.rotate(Math.sin(t*2+s.ph)*.25);ctx.fillStyle='#aef7ff';
+   ctx.beginPath();ctx.moveTo(0,-26);ctx.lineTo(15,0);ctx.lineTo(0,26);ctx.lineTo(-15,0);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#00c2ff';ctx.beginPath();ctx.moveTo(0,-26);ctx.lineTo(15,0);ctx.lineTo(0,0);ctx.closePath();ctx.fill();ctx.restore();}
+ // route to quest target / waypoint
+ const tgt=waypoint||(QUESTS[quest].target&&QUESTS[quest].target());
+ if(tgt&&started){ctx.strokeStyle='rgba(255,230,109,.95)';ctx.lineWidth=5;ctx.setLineDash([4,17]);ctx.lineCap='round';
+   ctx.beginPath();ctx.moveTo(player.x,player.y-8);ctx.lineTo(tgt.x,tgt.y);ctx.stroke();ctx.setLineDash([]);
+   const pu=1+Math.sin(t*5)*.18;ctx.strokeStyle='#ffe66d';ctx.lineWidth=4;ctx.beginPath();ctx.arc(tgt.x,tgt.y,34*pu,0,7);ctx.stroke();
+   ctx.font='30px system-ui';ctx.textAlign='center';ctx.fillText('📍',tgt.x,tgt.y-44);}
+ // NPCs
+ for(const n of npcs)drawPerson(n.x,n.y,n.c,1,0,n.name,t);
+ // vehicle + player
+ drawScooter(vehicle.x,vehicle.y,vehicle.angle,t);
+ drawPerson(player.x,player.y,'#00c2a8',player.dir,player.walk,'YOU',t,true);
+ // place labels
+ ctx.textAlign='center';for(const p of PLACES){ctx.font='900 21px system-ui';
+   ctx.lineWidth=5;ctx.strokeStyle='rgba(3,30,50,.85)';const label=p.icon+' '+p.name;
+   ctx.strokeText(label,p.x,p.y-118);ctx.fillStyle='#ffffff';ctx.fillText(label,p.x,p.y-118);}
+ ctx.restore();
+ drawMinimap(t);drawCompass();
+ // dusk aurora wash
+ const dusk=ctx.createLinearGradient(0,0,0,H);dusk.addColorStop(0,'rgba(90,40,160,.16)');dusk.addColorStop(.5,'rgba(0,0,0,0)');dusk.addColorStop(1,'rgba(255,120,60,.10)');
+ ctx.fillStyle=dusk;ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='rgba(95,242,208,.55)';ctx.lineWidth=10;ctx.lineCap='round';
+ for(let b=0;b<3;b++){ctx.beginPath();for(let x=0;x<=W;x+=24){const y=34+b*26+Math.sin(x/210+t*.7+b)*17;x===0?ctx.moveTo(x,y):ctx.lineTo(x,y);}ctx.stroke();}
+ if(showMap)drawBigMap(t);}
+function drawLandmarks(t){
+ // volcano
+ ctx.fillStyle='#6b4a3a';ctx.beginPath();ctx.moveTo(1750-190,640);ctx.lineTo(1750,360);ctx.lineTo(1750+190,640);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#8a5f49';ctx.beginPath();ctx.moveTo(1750-90,640);ctx.lineTo(1750,360);ctx.lineTo(1750+30,640);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#ff5a1f';ctx.beginPath();ctx.ellipse(1750,368,58,17,0,0,7);ctx.fill();
+ ctx.strokeStyle='#ffb03a';ctx.lineWidth=13;ctx.beginPath();ctx.moveTo(1740,380);ctx.quadraticCurveTo(1690,500,1715,635);ctx.stroke();
+ ctx.fillStyle='rgba(255,255,255,.75)';for(let i=0;i<4;i++){ctx.beginPath();ctx.arc(1750+Math.sin(t+i)*22,320-i*34-((t*18+i*30)%36),20+i*7,0,7);ctx.fill();}
+ // crystal cave
+ ctx.fillStyle='#33415e';ctx.beginPath();ctx.ellipse(650,690,150,105,0,Math.PI,0);ctx.fill();
+ ctx.fillStyle='#101a30';ctx.beginPath();ctx.ellipse(650,690,82,72,0,Math.PI,0);ctx.fill();
+ for(const[ox,h,c]of[[-120,90,'#7df0ff'],[-88,130,'#b79cff'],[105,105,'#7df0ff'],[140,70,'#ff8fab']]){
+   ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(650+ox-17,695);ctx.lineTo(650+ox,695-h);ctx.lineTo(650+ox+17,695);ctx.closePath();ctx.fill();}
+ // sky tower
+ ctx.strokeStyle='#42506e';ctx.lineWidth=15;ctx.beginPath();ctx.moveTo(2490,830);ctx.lineTo(2550,470);ctx.lineTo(2610,830);ctx.stroke();
+ ctx.lineWidth=7;for(let i=0;i<5;i++){const y=790-i*72;ctx.beginPath();ctx.moveTo(2502+i*9,y);ctx.lineTo(2598-i*9,y);ctx.stroke();}
+ ctx.fillStyle='#b79cff';rr(2498,408,104,66,16);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(2550,441,17+Math.sin(t*4)*3,0,7);ctx.fill();
+ // lighthouse + beam
+ const lx=3050,ly=2050;ctx.save();ctx.translate(lx,ly-120);ctx.rotate(Math.sin(t*.55)*.55);
+ const beam=ctx.createLinearGradient(0,0,430,0);beam.addColorStop(0,'rgba(255,240,150,.75)');beam.addColorStop(1,'rgba(255,240,150,0)');
+ ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(430,-62);ctx.lineTo(430,62);ctx.closePath();ctx.fill();ctx.restore();
+ for(let i=0;i<5;i++){ctx.fillStyle=i%2?'#ffffff':'#ff4757';const w=76-i*7;ctx.fillRect(lx-w/2,ly-28-i*34,w,34);}
+ ctx.fillStyle='#22304a';rr(lx-34,ly-212,68,44,9);ctx.fill();ctx.fillStyle='#ffe66d';ctx.beginPath();ctx.arc(lx,ly-190,16,0,7);ctx.fill();
+ // harbour boats
+ for(const[bx,by,c]of[[420,1980,'#ff5da2'],[610,2040,'#ffd166'],[300,1880,'#7df0ff']]){
+   ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(bx-58,by);ctx.lineTo(bx+58,by);ctx.lineTo(bx+34,by+30);ctx.lineTo(bx-34,by+30);ctx.closePath();ctx.fill();
+   ctx.strokeStyle='#5b3a1e';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(bx,by);ctx.lineTo(bx,by-92);ctx.stroke();
+   ctx.fillStyle='#ffffff';ctx.beginPath();ctx.moveTo(bx+4,by-90);ctx.lineTo(bx+4,by-12);ctx.lineTo(bx+52,by-12);ctx.closePath();ctx.fill();}
+ // windmill
+ ctx.fillStyle='#f4e3b2';ctx.beginPath();ctx.moveTo(1455,2030);ctx.lineTo(1500,1835);ctx.lineTo(1545,2030);ctx.closePath();ctx.fill();
+ ctx.save();ctx.translate(1500,1852);ctx.rotate(t*.8);ctx.fillStyle='#ffffff';
+ for(let i=0;i<4;i++){ctx.rotate(Math.PI/2);rr(-7,-108,14,108,7);ctx.fill();}ctx.restore();
+ // lagoon palms ring
+ ctx.strokeStyle='rgba(125,240,255,.8)';ctx.lineWidth=5;ctx.beginPath();ctx.ellipse(2750,1685,150,62,0,0,7);ctx.stroke();}
+function drawPerson(x,y,color,dir,walk,name,t,isPlayer){
+ const bob=walk?Math.abs(Math.sin(walk))*5:Math.sin(t*2+x)*1.5;
+ ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.ellipse(x,y+26,22,8,0,0,7);ctx.fill();
+ const swing=walk?Math.sin(walk)*13:0;
+ ctx.strokeStyle='#22304a';ctx.lineWidth=10;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(x,y+8-bob);ctx.lineTo(x+swing,y+27);ctx.moveTo(x,y+8-bob);ctx.lineTo(x-swing,y+27);ctx.stroke();
+ ctx.fillStyle=color;rr(x-16,y-22-bob,32,36,12);ctx.fill();
+ ctx.strokeStyle=color;ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(x-14,y-12-bob);ctx.lineTo(x-24,y+4-bob+swing*.5);
+ ctx.moveTo(x+14,y-12-bob);ctx.lineTo(x+24,y+4-bob-swing*.5);ctx.stroke();
+ ctx.fillStyle='#f2c094';ctx.beginPath();ctx.arc(x,y-36-bob,15,0,7);ctx.fill();
+ ctx.fillStyle=isPlayer?'#123a5e':'#3a2a4a';ctx.beginPath();ctx.arc(x,y-42-bob,15,Math.PI,0);ctx.fill();
+ ctx.fillStyle='#ffe66d';ctx.fillRect(x-16,y-46-bob,32,7);
+ if(name){ctx.font='800 14px system-ui';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='rgba(3,30,50,.85)';
+   ctx.strokeText(name,x,y-62-bob);ctx.fillStyle=isPlayer?'#ffe66d':'#fff';ctx.fillText(name,x,y-62-bob);}}
+function drawScooter(x,y,angle,t){ctx.save();ctx.translate(x,y+Math.sin(t*4)*2);ctx.rotate(angle);
+ ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(2,17,40,10,0,0,7);ctx.fill();
+ ctx.fillStyle='#ff5da2';rr(-38,-13,76,26,13);ctx.fill();ctx.fillStyle='#ffe66d';rr(16,-10,24,20,9);ctx.fill();
+ ctx.fillStyle='#22304a';rr(-24,-9,30,18,8);ctx.fill();ctx.fillStyle='#7df0ff';ctx.beginPath();ctx.arc(39,0,6,0,7);ctx.fill();
+ ctx.strokeStyle='rgba(125,240,255,.8)';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-40,8);ctx.lineTo(-66,13);ctx.moveTo(-40,-8);ctx.lineTo(-62,-14);ctx.stroke();ctx.restore();
+ if(!vehicle.riding){ctx.font='24px system-ui';ctx.textAlign='center';ctx.fillText('🛵',x,y-34);}}
+function drawMinimap(t){const mw=238,mh=176,x=W-mw-18,y=H-mh-18,sx=mw/WORLD.w,sy=mh/WORLD.h;
+ ctx.fillStyle='rgba(5,25,48,.86)';rr(x-8,y-30,mw+16,mh+40,16);ctx.fill();ctx.strokeStyle='rgba(125,240,255,.55)';ctx.stroke();
+ ctx.fillStyle='#fff';ctx.font='900 14px system-ui';ctx.textAlign='left';ctx.fillText('🗺 AURORA ISLES',x,y-11);
+ ctx.save();ctx.beginPath();rr(x,y,mw,mh,10);ctx.clip();ctx.fillStyle='#0a4d7a';ctx.fillRect(x,y,mw,mh);
+ for(const i of ISLANDS){ctx.fillStyle='#35a852';ctx.beginPath();ctx.ellipse(x+i.x*sx,y+i.y*sy,i.rx*sx,i.ry*sy,0,0,7);ctx.fill();}
+ ctx.strokeStyle='#f6d488';ctx.lineWidth=2;for(const r of roads){ctx.beginPath();ctx.moveTo(x+r[0]*sx,y+r[1]*sy);ctx.lineTo(x+r[2]*sx,y+r[3]*sy);ctx.stroke();}
+ for(const s of shards)if(!s.got){ctx.fillStyle='#7df0ff';ctx.beginPath();ctx.arc(x+s.x*sx,y+s.y*sy,3.4,0,7);ctx.fill();}
+ for(const p of PLACES){ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(x+p.x*sx,y+p.y*sy,4.4,0,7);ctx.fill();}
+ const tgt=QUESTS[quest].target&&QUESTS[quest].target();
+ if(tgt){ctx.strokeStyle='#ffe66d';ctx.lineWidth=2.4;ctx.beginPath();ctx.arc(x+tgt.x*sx,y+tgt.y*sy,8+Math.sin(t*5)*2,0,7);ctx.stroke();}
+ ctx.fillStyle='#fff';ctx.strokeStyle='#ff4757';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x+player.x*sx,y+player.y*sy,6,0,7);ctx.fill();ctx.stroke();ctx.restore();}
+function drawCompass(){const tgt=QUESTS[quest].target&&QUESTS[quest].target();if(!tgt||!started)return;
+ const a=Math.atan2(tgt.y-player.y,tgt.x-player.x),d=Math.round(dist(player,tgt)/10);
+ ctx.save();ctx.translate(W/2,54);ctx.fillStyle='rgba(5,25,48,.8)';rr(-92,-24,184,48,24);ctx.fill();
+ ctx.rotate(a);ctx.fillStyle='#ffe66d';ctx.beginPath();ctx.moveTo(24,0);ctx.lineTo(-8,-11);ctx.lineTo(-8,11);ctx.closePath();ctx.fill();ctx.restore();
+ ctx.fillStyle='#fff';ctx.font='800 15px system-ui';ctx.textAlign='left';ctx.fillText(d+' m',W/2+34,60);}
+function drawBigMap(t){ctx.fillStyle='rgba(2,12,28,.82)';ctx.fillRect(0,0,W,H);
+ const mw=Math.min(W-120,980),mh=mw*WORLD.h/WORLD.w,x=(W-mw)/2,y=(H-mh)/2+24,sx=mw/WORLD.w,sy=mh/WORLD.h;
+ ctx.fillStyle='#0a4d7a';rr(x,y,mw,mh,22);ctx.fill();ctx.strokeStyle='#57e6ff';ctx.lineWidth=3;ctx.stroke();
+ ctx.save();ctx.beginPath();rr(x,y,mw,mh,22);ctx.clip();
+ for(const i of ISLANDS){ctx.fillStyle='#35a852';ctx.beginPath();ctx.ellipse(x+i.x*sx,y+i.y*sy,i.rx*sx,i.ry*sy,0,0,7);ctx.fill();}
+ ctx.strokeStyle='#f6d488';ctx.lineWidth=4;for(const r of roads){ctx.beginPath();ctx.moveTo(x+r[0]*sx,y+r[1]*sy);ctx.quadraticCurveTo(x+((r[0]+r[2])/2+70)*sx,y+((r[1]+r[3])/2-60)*sy,x+r[2]*sx,y+r[3]*sy);ctx.stroke();}
+ for(const s of shards)if(!s.got){ctx.fillStyle='#7df0ff';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText('◆',x+s.x*sx,y+s.y*sy);}
+ for(const p of PLACES){ctx.font='900 16px system-ui';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='rgba(3,30,50,.9)';
+   const l=p.icon+' '+p.name;ctx.strokeText(l,x+p.x*sx,y+p.y*sy);ctx.fillStyle='#fff';ctx.fillText(l,x+p.x*sx,y+p.y*sy);}
+ ctx.fillStyle='#ff4757';ctx.beginPath();ctx.arc(x+player.x*sx,y+player.y*sy,10,0,7);ctx.fill();
+ ctx.fillStyle='#fff';ctx.font='900 15px system-ui';ctx.fillText('YOU',x+player.x*sx,y+player.y*sy-17);ctx.restore();
+ ctx.fillStyle='#fff';ctx.font='900 34px system-ui';ctx.textAlign='center';ctx.fillText('🗺  AURORA ISLES — WORLD MAP',W/2,y-22);
+ ctx.font='700 16px system-ui';ctx.fillText('Press M to close • ◆ = Aurora Shard • Golden lines = roads',W/2,y+mh+34);}
+reset();
+const params=new URLSearchParams(location.search),shot=params.get('shot');
+function startGame(){started=true;document.getElementById('start').style.display='none';toast('🧭 Follow the golden route to Maya!');}
+document.getElementById('play').addEventListener('click',()=>{beep(740);startGame();});
+// Deterministic screenshot poses (?shot=1..4): real renders of this same code at staged moments
+if(shot){startGame();
+ if(shot==='1'){player.x=900;player.y=1560;}
+ if(shot==='2'){quest=2;shards.forEach((s,i)=>s.got=i<7);score=850;player.x=1680;player.y=760;vehicle.x=1745;vehicle.y=800;elapsed=154;updateHUD();toast('◆ Aurora Shard collected! 7/12');}
+ if(shot==='3'){quest=3;shards.forEach(s=>s.got=true);score=1750;player.x=2720;player.y=1780;vehicle.riding=true;vehicle.x=player.x;vehicle.y=player.y+14;vehicle.angle=.5;elapsed=286;updateHUD();toast('🛵 Hover-scooter! Shift = turbo');}
+ if(shot==='4'){quest=2;shards.forEach((s,i)=>s.got=i<5);score=650;player.x=1180;player.y=1320;elapsed=121;showMap=true;updateHUD();}
+ cam.x=clamp(player.x-W/2,0,Math.max(0,WORLD.w-W));cam.y=clamp(player.y-H/2,0,Math.max(0,WORLD.h-H));}
+let last=performance.now();
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;step(dt);drawWorld(now/1000);requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
+</script></body></html>
